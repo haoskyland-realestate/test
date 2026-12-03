@@ -57,6 +57,7 @@
   #right h3 { margin:0 0 4px; font-size:18px; text-transform:uppercase; letter-spacing:.5px; }
   #right label { display:block; margin:10px 0 4px; color:var(--dim); font-size:12px; }
   #right input, #right select, #right textarea { width:100%; } #right textarea { min-height:80px; }
+  table.agt { border-collapse:collapse; width:100%; font-size:12px; margin:6px 0; } table.agt th, table.agt td { border:1px solid #333; padding:4px 6px; text-align:left; vertical-align:top; }
   .note { background:var(--card); border-radius:12px; padding:12px; margin-top:12px; font-size:13px; color:#cfd3d8; }
   .note b { color:var(--lime); font-size:11px; letter-spacing:1px; }
   .row { display:flex; gap:6px; flex-wrap:wrap; margin-top:12px; }
@@ -172,6 +173,7 @@ let files = [], FX, name, tl, sel = null, undoS = [], redoS = [], uid = 0, dirty
 
 // Tab: khóa dữ liệu, tên, mô tả
 const TABS = [
+  ["agent", "▶ Agent", "Cả quy trình một nút: video thô + kịch bản + tài nguyên + video tham khảo → máy dựng, Claude làm phần cần hiểu, bạn duyệt 4 cổng ngay tại đây."],
   ["texts", "Chữ", "Khối chữ động: mở đầu, mục số, câu lớn, số liệu, danh sách…"],
   ["subtitles", "Phụ đề", "Phụ đề theo lời nói. Có thể dán nội dung file SRT."],
   ["clips", "Cắt", "Các đoạn video chính, theo thứ tự. Tách, đổi chỗ, chỉnh đoạn cắt."],
@@ -287,6 +289,7 @@ function drawList() {
     || `<div class="dim">Chưa có mục nào. Bấm “Thêm”.</div>`;
 }
 function settings() {
+  if (tab === "agent") return agentHTML();
   const a = tl.audio || {};
   if (tab === "audio") return `<div style="grid-column:1/-1">
     <label><input type="checkbox" data-set="voice" ${a.voice ? "checked" : ""}> Giữ giọng gốc của các đoạn video (video nói trước máy)</label><br><br>
@@ -490,7 +493,7 @@ function seek(t) { now = Math.max(0, Math.min(t, layout().total)); renderFrame()
 
 // ---- Tương tác ----
 document.addEventListener("click", e => {
-  const tb = e.target.closest("[data-tab]"); if (tb) { tab = tb.dataset.tab; sel = null; return draw(); }
+  const tb = e.target.closest("[data-tab]"); if (tb) { tab = tb.dataset.tab; sel = null; if (tab === "agent") loadAG(); return draw(); }
   const st = e.target.closest("[data-style]"); if (st) return mutate(() => tl.meta.style = st.dataset.style);
   const mb = e.target.closest("[data-mau]"); if (mb) return apMau(mb.dataset.mau);
   const ad = e.target.closest("[data-addsfx]"); if (ad) return mutate(() => { const f = ad.dataset.addsfx; tl.sfx.push({start: +Math.min(now, layout().total - 0.3).toFixed(2), dur: FX.sfx[f].dai, file: f, vol: 1}); sel = {k: "sfx", i: tl.sfx.length - 1}; });
@@ -625,6 +628,7 @@ addEventListener("beforeunload", e => { if (dirty) { e.preventDefault(); e.retur
 
 // ---- Lưu, dựng, xem bản dựng ----
 async function save() {
+  if (AG && AG.chay) { toast("Agent đang chạy và đang ghi timeline: chờ xong rồi hãy lưu (app sẽ tự nạp bản mới).", "err"); return false; }
   try { const r = await api(P(), {method: "PUT", body: JSON.stringify(clean(tl))}); dirty = false; toast(`Đã lưu (${r.total.toFixed(1)} giây).`, "ok"); return true; }
   catch (e) { dlgShow(`<h3 class="err">Chưa lưu được</h3><ul>${((e.data && e.data.errors) || [e.message]).map(m => `<li>${esc(m)}</li>`).join("")}</ul>`); return false; }
 }
@@ -975,9 +979,116 @@ $("#btnAI").onclick = () => {
   $("#mkAI").onclick = () => $("#aiOut").value = `Sửa video "${name}": file video-studio/projects/${name}/timeline.json (định dạng: video-studio/scripts/timeline.py, hiệu ứng: docs/04-thu-vien/THU-VIEN-HIEU-UNG.md).\nYêu cầu: ${$("#aiReq").value}\nSau khi sửa chạy: python3 scripts/test_timeline.py (trong video-studio), báo lại đã đổi gì. Theo quy tắc nội dung trong CLAUDE.md, không tự điền số liệu dự án.`;
 };
 
+// ---- Bảng Agent: cả quy trình, 4 cổng duyệt ngay trong app (studio/agent_app.py) ----
+let AG = null, agPoll = null;
+const agUrl = f => `/api/${P()}/tep?f=${encodeURIComponent(f)}&t=${encodeURIComponent(T)}`;
+async function loadAG() {
+  if (!name) return;
+  const truoc = AG && AG.chay;
+  try { AG = await api(P() + "/agent"); } catch (e) { AG = {loi: e.message, st: null}; }
+  if (truoc && !AG.chay) {  // agent vừa chạy xong: nạp lại timeline nó đã ghi (bỏ qua nếu bạn đang sửa dở)
+    if (!dirty) { const r = await api(P()); tl = r.timeline; files = r.files || []; tl.meta ??= {}; for (const k of TIMED) tl[k] ??= []; tl.audio ??= {}; tl.clips.forEach(c => c._id = ++uid); draw(); }
+    else toast("Agent đã ghi timeline mới; bạn đang có thay đổi chưa lưu nên app chưa nạp lại.", "err");
+  }
+  if (tab === "agent") drawList();
+  if (AG.chay && !agPoll) agPoll = setInterval(loadAG, 2500);
+  if (!AG.chay && agPoll) { clearInterval(agPoll); agPoll = null; }
+}
+function mdHtml(md) {  // Markdown đơn giản (bảng, tiêu đề, gạch đầu dòng) → HTML để đọc báo cáo ngay trong app
+  const o = []; let bang = [];
+  const dong = t => esc(t).replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>").replace(/`([^`]+)`/g, "<code>$1</code>");
+  const xa = () => { if (bang.length) o.push(`<div style="overflow-x:auto"><table class="agt">${bang.filter(r => !/^\|[\s|:-]+\|$/.test(r)).map((r, i) => `<tr>${r.replace(/^\||\|$/g, "").split("|").map(c => i ? `<td>${dong(c.trim())}</td>` : `<th>${dong(c.trim())}</th>`).join("")}</tr>`).join("")}</table></div>`); bang = []; };
+  for (const l of String(md || "").split("\n")) {
+    if (l.trim().startsWith("|")) { bang.push(l.trim()); continue; }
+    xa();
+    if (/^#{1,3} /.test(l)) o.push(`<h4 style="margin:12px 0 4px">${dong(l.replace(/^#+ /, ""))}</h4>`);
+    else if (/^\s*[-*] /.test(l)) o.push(`<div>• ${dong(l.replace(/^\s*[-*] /, ""))}</div>`);
+    else if (l.trim() && !l.startsWith("![")) o.push(`<div class="dim">${dong(l.replace(/^> ?/, ""))}</div>`);
+  }
+  xa(); return o.join("");
+}
+function agentHTML() {
+  if (!AG) return `<div class="dim" style="grid-column:1/-1">Đang tải trạng thái agent…</div>`;
+  const st = AG.st || {}, cho = st.cho || "", co = AG.co || {}, md = AG.md || {};
+  const nut = (id, txt, cls = "") => `<button data-ag="${id}" class="${cls}">${txt}</button>`;
+  const gy = cong => `<details style="margin-top:10px"><summary>✏️ Muốn sửa gì? (Claude sửa, rồi bạn duyệt lại storyboard)</summary><textarea id="agGy" style="width:100%;min-height:70px" placeholder="vd: hook ngắn lại còn 1 dòng; bỏ cảnh trám ở giây 33; chữ 25% to hơn"></textarea><div class="row">${nut("gopy" + cong, "Gửi góp ý")}</div></details>`;
+  let h = `<div style="grid-column:1/-1" id="ag">`;
+  h += `<div class="note" style="margin-top:0"><b>${AG.chay ? (AG.buoc === "claude" ? "⏳ Claude đang làm phần cần hiểu nội dung…" : "⏳ Máy đang chạy…") : st.xong ? "✅ Xong" : cho ? "⏸ Đang chờ" : "Chưa chạy agent cho dự án này"}</b>`
+    + (AG.loi ? `<div class="err" style="margin-top:6px">${esc(AG.loi)}</div>` : cho ? `<div style="margin-top:6px;white-space:pre-wrap">${esc(cho)}</div>` : "") + `</div>`;
+  if (!AG.chay) {
+    if (!AG.st) h += `<h4>Bắt đầu</h4><p class="dim">Footage đã có trong dự án (nút ＋ / ＋ Footage). Ô nào không có thì để trống.</p>`
+      + `<label>Kịch bản Google Doc (chia sẻ bằng link) hoặc đường dẫn file .txt</label><input id="agKb" placeholder="https://docs.google.com/document/d/…">`
+      + `<label>Thư mục tài nguyên dự án trên Drive (ảnh/video để trám cảnh)</label><input id="agTn" placeholder="https://drive.google.com/drive/folders/…">`
+      + `<label>Tên ngắn dự án trong kho (vd happy-one-elite, can-gio)</label><input id="agDa" placeholder="happy-one-elite">`
+      + `<label>Video tham khảo phong cách (link TikTok/YouTube/Drive hoặc đường dẫn file)</label><input id="agTk" placeholder="https://www.tiktok.com/@…/video/…">`
+      + `<label style="display:block;margin-top:8px"><input type="checkbox" id="agCh"> Dựng thêm bản YouTube 16:9</label>`
+      + `<div class="row">${nut("batdau", "▶ Bắt đầu", "lime")}</div>`;
+    else if (cho.startsWith("CỔNG 1") && AG.can_hoi) {
+      const c = AG.can_hoi;
+      h += `<h4>Cổng 1 · Xác nhận lời nói</h4><p class="dim">Mặc định là “Đúng”. Từ nghe sai: chọn “Sửa thành” và gõ từ đúng. Đoạn nói lặp/vấp: tick “Cắt”.</p>`
+        + (c.xep && c.xep.length ? `<div class="note">${c.xep.map(esc).join("<br>")}</div>` : "")
+        + (md.xep ? `<details><summary>Thứ tự clip theo kịch bản</summary>${mdHtml(md.xep)}</details>` : "")
+        + (c.tu.length ? `<div style="overflow-x:auto"><table class="agt"><tr><th>Giây</th><th>Từ</th><th>Vì sao hỏi</th><th>Câu</th><th>Bạn chọn</th></tr>` + c.tu.map((x, i) =>
+          `<tr><td>${(+x.giay).toFixed(1)}</td><td><b>${esc(x.tu)}</b></td><td>${esc(x.vi_sao)}</td><td>…${esc(x.cau)}…</td><td><select data-c1="${i}"><option value="dung">Đúng</option><option value="sua">Sửa thành</option></select> <input data-c1s="${i}" style="width:130px"></td></tr>`).join("") + `</table></div>` : "")
+        + (c.goi_y.length ? `<h4>Đoạn nghi lặp / vấp</h4>` + c.goi_y.map((g, i) => `<div class="it" style="margin-bottom:6px"><div class="h">${(+g.giay).toFixed(1)}s · ${esc(g.loai)}</div><div class="m">${esc(g.chi_tiet)}</div>`
+          + (g.cat ? `<label><input type="checkbox" data-c1cat="${i}"> Cắt ${g.cat[0].toFixed(2)}–${g.cat[1].toFixed(2)}s</label>` : `<div class="m">${esc(g.de_xuat)}</div>`) + `</div>`).join("") : "")
+        + `<div class="row">${nut("cong1", "Gửi trả lời và chạy tiếp", "lime")}</div>`;
+    } else if (cho.startsWith("CỔNG 2") && co.chon) h += `<h4>Cổng 2 · Chọn hiệu ứng từng cảnh</h4>`
+      + `<iframe id="agChon" src="${agUrl("build/chon-hieu-ung.html")}" style="width:100%;height:65vh;border:0;border-radius:10px;background:#fff"></iframe>`
+      + `<div class="row">${nut("chon", "Gửi lựa chọn", "lime")}${nut("chonhet", "Làm hết theo đề xuất")}</div>`;
+    else if (cho.startsWith("CỔNG 3")) h += `<h4>Cổng 3 · Storyboard và kế hoạch dựng</h4>`
+      + (co.storyboard ? `<img src="${agUrl("build/storyboard.jpg")}&v=${Date.now()}" style="width:100%;border-radius:10px">` : "")
+      + (md.storyboard ? `<details open><summary>Kế hoạch dựng từng cảnh</summary>${mdHtml(md.storyboard)}</details>` : "")
+      + (md.tram ? `<details><summary>Cảnh trám từ kho dự án</summary>${mdHtml(md.tram)}</details>` : "")
+      + (co.mau ? `<details><summary>Màu (LUT) trước / sau</summary><img src="${agUrl("mau/truoc-sau.jpg")}" style="width:100%;border-radius:10px">${mdHtml(md.mau || "")}</details>` : "")
+      + `<div class="row">${nut("chot", "✅ Chốt phương án", "lime")}</div>` + gy(3);
+    else if (cho.startsWith("CỔNG 4")) h += `<h4>Cổng 4 · Duyệt bản xem 540×960</h4><p class="dim">Khung đỏ/xanh là vùng an toàn (bản cuối không có).</p>`
+      + `<video controls playsinline src="/api/${P()}/video?xem=1&t=${encodeURIComponent(T)}&v=${Date.now()}" style="max-width:100%;max-height:65vh;border-radius:10px"></video>`
+      + `<div class="row">${nut("duyet", "✅ Duyệt, dựng bản cuối", "lime")}</div>` + gy(4);
+    else if (st.xong) {
+      h += `<h4>Video đã xong</h4><div class="row" style="align-items:flex-start;flex-wrap:wrap;gap:12px">`
+        + (co.cuoi ? `<div><div class="dim">TikTok 9:16</div><video controls playsinline src="/api/${P()}/video?t=${encodeURIComponent(T)}" style="max-height:60vh;border-radius:10px"></video></div>` : "")
+        + (co.yt ? `<div><div class="dim">YouTube 16:9</div><video controls playsinline src="/api/p/${encodeURIComponent(co.yt)}/video?t=${encodeURIComponent(T)}" style="max-width:520px;border-radius:10px"></video></div>` : "") + `</div>`
+        + (co.anh_bia.length ? `<h4>Ảnh bìa: chọn một phương án mỗi khung</h4><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px">`
+          + co.anh_bia.map(f => `<div class="it"><img src="${agUrl("anh-bia/" + f)}" style="width:100%;border-radius:6px"><div class="row" style="margin:4px 0 0">${nut("bia:" + f.replace(".png", ""), "Chọn " + esc(f.replace(".png", "")))}</div></div>`).join("") + `</div>`
+          + (md.anh_bia ? `<details><summary>Ghi chú ảnh bìa</summary>${mdHtml(md.anh_bia)}</details>` : "") : "");
+    } else if (cho && (cho.startsWith("CHỜ CLAUDE") || AG.loi)) h += AG.claude_co
+      ? `<div class="row">${nut("tiep", "🤖 Nhờ Claude làm rồi chạy tiếp", "lime")}</div>`
+      : `<p>Máy chưa có lệnh <code>claude</code>. Mở <b>Anti</b> trong C:\\HSL, dán việc ở trên cho Claude, xong bấm:</p><div class="row">${nut("tiep", "Chạy tiếp", "lime")}</div>`;
+    else if (cho) h += `<div class="row">${nut("tiep", "Chạy tiếp", "lime")}</div>`;
+  }
+  h += `<details style="margin-top:12px"><summary class="dim">Nhật ký máy${AG.claude_log ? " và Claude" : ""}</summary><pre style="white-space:pre-wrap;max-height:300px;overflow:auto;font-size:11px">${esc(AG.log || "")}</pre>`
+    + (AG.claude_log ? `<pre style="white-space:pre-wrap;max-height:200px;overflow:auto;font-size:11px">${esc(AG.claude_log)}</pre>` : "") + `</details></div>`;
+  return h;
+}
+document.addEventListener("click", async e => {
+  const b = e.target.closest("[data-ag]"); if (!b) return;
+  const a = b.dataset.ag, gui = async (duong, body) => {
+    b.disabled = true;
+    try { await api(P() + duong, {method: "POST", body: JSON.stringify(body || {})}); toast("Đã gửi, agent đang chạy…", "ok"); if (AG) AG.chay = true; drawList(); setTimeout(loadAG, 600); }
+    catch (er) { toast(esc(er.message), "err"); b.disabled = false; }
+  };
+  if (a === "batdau") return gui("/agent", {kich_ban: $("#agKb").value, tai_nguyen: $("#agTn").value, du_an: $("#agDa").value, tham_khao: $("#agTk").value, ca_hai: $("#agCh").checked});
+  if (a === "tiep") return gui("/agent", {});
+  if (a === "cong1") {
+    const c = AG.can_hoi, sua = {}, dung = [], cat = [];
+    c.tu.forEach((x, i) => { const v = $(`[data-c1="${i}"]`).value, t = $(`[data-c1s="${i}"]`).value.trim(), tu = x.tu.replace(/[.,!?;:…]+$/, "");
+      if (v === "sua" && t) sua[tu] = t; else dung.push(tu); });
+    c.goi_y.forEach((g, i) => { const k = $(`[data-c1cat="${i}"]`); if (k && k.checked) cat.push(g.cat); });
+    return gui("/agent/cong1", {sua, dung, cat});
+  }
+  if (a === "chon") { let v = ""; try { v = $("#agChon").contentDocument.getElementById("out").value.trim(); } catch (er) { /* trang chọn chưa tải */ }
+    if (!v) return toast("Chọn hiệu ứng trong trang trên trước (kết quả hiện ở ô dưới cùng của trang chọn).", "err"); return gui("/agent", {chon: v}); }
+  if (a === "chonhet") return gui("/agent", {chon: "làm hết"});
+  if (a === "chot") return gui("/agent", {qua: 3});
+  if (a === "duyet") return gui("/agent", {qua: 4});
+  if (a === "gopy3" || a === "gopy4") { const y = $("#agGy").value.trim(); if (!y) return toast("Ghi điều muốn sửa trước.", "err"); return gui("/agent/gopy", {gop_y: y, cong: +a.slice(-1)}); }
+  if (a.startsWith("bia:")) { try { await api(P() + "/agent/anhbia", {method: "POST", body: JSON.stringify({chon: a.slice(4)})}); toast("Đã ghi ảnh bìa bạn chọn vào ANH-BIA.md.", "ok"); loadAG(); } catch (er) { toast(esc(er.message), "err"); } }
+});
+
 async function open_(n) {
   if (dirty && !confirm("Dự án đang có thay đổi chưa lưu. Bỏ qua?")) return ($("#proj").value = name);
-  name = n; const r = await api(P());
+  name = n; AG = null; clearInterval(agPoll); agPoll = null; const r = await api(P());
   tl = r.timeline; files = r.files || []; proxyReady = {}; for (const v of ["#pv", "#pb"]) delete $(v).dataset.f; tl.meta ??= {}; for (const k of TIMED) tl[k] ??= []; tl.audio ??= {}; tl.clips.forEach(c => c._id = ++uid);
   sel = null; undoS = []; redoS = []; dirty = false; now = 0; $("#viewSel").value = "edit";
   $("#zoom").value = Math.max(10, ($("#scroll").clientWidth - 30) / layout().total); draw(); view();

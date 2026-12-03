@@ -15,6 +15,8 @@ python scripts/agent.py <tên> <nguồn…> [--preset A|B|C] [--mau talking-luxu
 ```
 - Kịch bản không tải được (Doc chưa chia sẻ, mạng chặn): đọc Doc bằng công cụ Google Docs, lưu `.txt`, chạy lại với `--kich-ban <file>`.
 - "CHỜ CLAUDE mô tả ảnh kho": xem `build/mo-ta/*.jpg` theo `CAN-MO-TA.md`, ghi vào `kho/MO-TA.json` đúng những gì **nhìn thấy** (vài cụm từ: hồ bơi, sa bàn, mặt tiền…), không rõ thì ghi `""`.
+- `--tham-khao <video|link>`: đo video tham khảo (`hoc_mau.py`), rồi "CHỜ CLAUDE học mẫu": viết `thu-vien-mau/tham-khao-01_<tên>/mau.json` đúng `id` agent đưa, theo skill `hoc-mau`, chỉ dùng phong cách/chuyển cảnh/âm có sẵn.
+- **App gọi Claude tự động** (tab ▶ Agent, `scripts/goi_claude.py`): việc nằm ở `projects/<tên>/build/VIEC-CLAUDE.md`, Claude chỉ có Read/Write/Edit/Glob/Grep. Làm đúng việc trong file, chỉ sửa file dự án / `kho/MO-TA.json` / `thu-vien-mau/`, không đoán; xong trả lời một dòng.
 - Câu "CẦN HÌNH" trong `TRAM-CANH.md`: đợt 2 (motion graphic); giờ thì để mặt người nói hoặc đặt thẻ có sẵn nếu câu có số/ý liệt kê.
 Tên theo `<ngày>_<tiktok|youtube>_<dự án>_<chủ đề>`. Nguồn: thư mục, file, link Drive/trực tiếp/YouTube/TikTok. Chạy lại cùng lệnh là làm tiếp. `--trang-thai` xem đang ở đâu. Mã thoát: 0 xong · 10 chờ Hào · 20 chờ Claude.
 

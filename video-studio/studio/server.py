@@ -18,6 +18,7 @@ import base64  # noqa: E402
 from lop_chu import tao as tao_lop_chu  # noqa: E402
 import kho  # noqa: E402
 import hashlib  # noqa: E402
+import agent_app  # noqa: E402  (bảng Agent trong app: chạy agent.py, 4 cổng, tự gọi Claude)
 
 PROJ = os.path.join(ROOT, "projects")
 TOKEN = os.environ.get("STUDIO_TOKEN") or secrets.token_urlsafe(9)
@@ -290,8 +291,16 @@ class H(http.server.BaseHTTPRequestHandler):
         if parts[3] == "thumb" and len(parts) == 5:
             return self.thumb(d, parts[4])
         if parts[3] == "video":
-            nhap = ".nhap" if q.get("nhap") else ""
+            nhap = ".nhap" if q.get("nhap") else ".xem" if q.get("xem") else ""
             return self.file(os.path.join(ROOT, "out", name + nhap + ".mp4"), "video/mp4")
+        if parts[3] == "agent" and len(parts) == 4:  # bảng Agent: trạng thái, cổng đang chờ, file để duyệt
+            return self.send(200, agent_app.trang_thai(name, d))
+        if parts[3] == "tep" and len(parts) == 4:  # ảnh storyboard, trang chọn hiệu ứng, ảnh bìa, màu trước/sau (chỉ trong dự án/ảnh bìa)
+            f = agent_app.tep(name, d, (q.get("f") or [""])[0])
+            if not f:
+                return self.send(404, {"error": "Không có file này"})
+            ct = agent_app.DUOI[os.path.splitext(f)[1].lower()]
+            return self.file(f, ct) if ct == "video/mp4" else self.send(200, open(f, "rb").read(), ct)
         if parts[3] == "proxy" and len(parts) == 5:
             return self.proxy(d, parts[4], bool(q.get("check")))
         if parts[3] == "wave" and len(parts) == 5:
@@ -622,6 +631,16 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.send(200, {"job": parts[2]})
             except (ValueError, OSError) as ex:
                 return self.send(400, {"error": str(ex)})
+        if len(parts) in (4, 5) and parts[:2] == ["api", "p"] and parts[3] == "agent" and (d := self.project(parts[2])):  # bảng Agent
+            try:
+                body = self.body() or {}
+                viec = parts[4] if len(parts) == 5 else ""
+                loi = (agent_app.tra_loi_cong1(parts[2], d, body) if viec == "cong1" else agent_app.gop_y(parts[2], d, body) if viec == "gopy"
+                       else agent_app.chon_anh_bia(parts[2], body.get("chon")) if viec == "anhbia" else agent_app.chay(parts[2], d, body) if not viec
+                       else "Không có việc này")
+            except (ValueError, TypeError, OSError) as ex:
+                loi = f"Dữ liệu không hợp lệ: {ex}"
+            return self.send(400 if loi else 202, {"error": loi} if loi else {"ok": True})
         if len(parts) != 4 or parts[3] not in ("render", "subtitles", "mastercut", "nle", "kichban", "gopy") or not (d := self.project(parts[2])):
             return self.send(404, {"error": "Không có dự án này"})
         name = parts[2]

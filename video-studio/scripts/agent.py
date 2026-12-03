@@ -7,6 +7,7 @@ Chạy trong video-studio (PC: .venv\\Scripts\\python.exe):
       --kich-ban <link Google Doc | file>   kịch bản → KICH-BAN.md, tự xếp clip lộn xộn theo kịch bản (xep_canh.py)
       --tai-nguyen <link Drive> [--du-an <tên ngắn, vd can-gio>]   ảnh/video dự án vào kho → tự trám cảnh (tram_canh.py)
       --ca-hai                              xong bản TikTok thì dựng thêm bản YouTube 16:9
+      --tham-khao <video | link TikTok/YouTube/Drive>   học phong cách video tham khảo (hoc_mau.py đo, Claude viết mẫu) rồi dựng theo mẫu đó
   python scripts/agent.py <tên> --qua 1        Hào đã trả lời câu hỏi lời nói (đã ghi sửa từ/cắt đoạn)
   python scripts/agent.py <tên> --chon "<kết quả trang chọn hiệu ứng>"   hoặc  --chon "làm hết"
   python scripts/agent.py <tên> --qua 3        Hào "chốt phương án" storyboard
@@ -77,11 +78,12 @@ def cau_hoi_loi(pj, tl, ws, tin):
                 gom[k][1] += 1; continue
             gom[k] = [len(dong), 1]
             dong.append([w[1], w[0], ", ".join(ly), " ".join(x[0] for x in ws[max(0, i - 4):i + 5])])
+    tho = [list(x) for x in dong]
     dong = [f"| {t:.1f} | **{x}**{f' (×{gom[re.sub(r'[^\w%]', '', x).lower()][1]})' if gom[re.sub(r'[^\w%]', '', x).lower()][1] > 1 else ''} | {ly} | …{ngu}… |"
             for t, x, ly, ngu in dong]
     from phan_tich_loi import phan_tich
     goi_y = [g for g in phan_tich(tl, ws, pj) if g[1] in ("lặp từ", "nói vấp") or "CẮT TIẾNG" in g[2]]  # cảnh dài/ngắn để storyboard, không phải câu hỏi cắt
-    return dong, goi_y
+    return dong, goi_y, tho
 
 
 # ---------- trang chọn hiệu ứng và storyboard của AutoEdit (một file, ảnh nhúng sẵn: mở được trên điện thoại/Mac) ----------
@@ -122,6 +124,31 @@ def doc_chon(text, so_canh):
 
 
 # ---------- chạy ----------
+def hoc_tham_khao(st, pj, ten, B):
+    """Đo video tham khảo (hoc_mau.py, không AI) rồi chờ Claude viết mẫu theo skill hoc-mau. Trả id mẫu mới khi đã có.
+    Video tham khảo chỉ để đo: tải vào build/ (không lên GitHub), không chép hình/âm của người khác vào video."""
+    tk = st["tham-khao"]
+    ten_tk = "tk-" + re.sub(r"[^\w-]+", "-", ten).strip("-")[:30]
+    mid = "tham-khao-" + ten_tk[3:]
+    if any(json.load(open(p, encoding="utf8")).get("id") == mid for p in glob.glob(os.path.join(ROOT, "thu-vien-mau", "*", "mau.json"))):
+        return mid
+    hoc = os.path.join(ROOT, "thu-vien-mau", "_hoc", ten_tk)
+    if not os.path.exists(os.path.join(hoc, "do.json")):
+        v = tk
+        if tk.startswith(("http://", "https://")):
+            import tai_drive
+            dich = os.path.join(B, "tham-khao"); os.makedirs(dich, exist_ok=True)
+            tai_drive.tai_nguon(tk, dich)
+            v = next((f for f in sorted(glob.glob(os.path.join(dich, "*"))) if re.search(r"\.(mp4|mov|m4v|mkv|webm)$", f, re.I)), None)
+            if not v:
+                dung_lai(st, pj, CHO_HAO, f"CẦN HÀO: không tải được video tham khảo từ {tk}. Gửi file video, hoặc link khác.")
+        chay("scripts/hoc_mau.py", v, ten_tk)
+    dung_lai(st, pj, CHO_CLAUDE, f"CHỜ CLAUDE học mẫu: làm bước 2–4 của skill hoc-mau (.claude/skills/hoc-mau/SKILL.md) với video-studio/thu-vien-mau/_hoc/{ten_tk}/ "
+             f"(luoi.jpg, BAO-CAO.md, do.json): viết video-studio/thu-vien-mau/tham-khao-01_{ten_tk[3:]}/mau.json với \"id\": \"{mid}\" "
+             f"(cùng khung với thu-vien-mau/talking-luxury-01_sang-trong-chau-au/mau.json, chỉ dùng phong cách/chuyển cảnh/âm có sẵn) và MAU.md "
+             f"(giống ở đâu, còn thiếu gì). Rồi chạy lại agent.")
+
+
 def nhan_ban_youtube(ten, pj):
     """Bản YouTube 16:9 của bản TikTok đã duyệt: cùng timeline, chữ, màu, text ghi âm; khung ngang tự đặt (footage dọc: hai bên nền mờ).
     Dựng + kiểm vùng an toàn YouTube + kiểm bản dựng. Trả tên dự án YouTube."""
@@ -166,7 +193,7 @@ def chay_agent(ten, nguon, opt):
     T = os.path.join(pj, "timeline.json")
     BD = os.path.join(pj, "BAN-DUNG.json")
 
-    for k in ("kich-ban", "tai-nguyen", "du-an", "ca-hai"):  # nhớ tham số cho các lần chạy sau
+    for k in ("kich-ban", "tai-nguyen", "du-an", "ca-hai", "tham-khao"):  # nhớ tham số cho các lần chạy sau
         if opt.get(k) is not None:
             st[k] = opt[k]
     if st.get("du-an"):
@@ -191,6 +218,10 @@ def chay_agent(ten, nguon, opt):
         tai_drive.tai_nguon(st["tai-nguyen"], dich)
         kho.luu(goc)
         st["tn"] = True
+        ghi(SP, st)
+    if st.get("tham-khao") and not st.get("mau_tk"):  # học phong cách video tham khảo → mẫu edit mới, dựng theo mẫu đó
+        mid = hoc_tham_khao(st, pj, ten, B)
+        st["mau"], st["mau_tk"] = mid, True
         ghi(SP, st)
     from doi_chieu import doc_kich_ban
     if not st.get("cat") and not st.get("xep") and any(l.strip("() ") and not l.startswith("(") for _, l, _ in doc_kich_ban(pj)):
@@ -228,7 +259,7 @@ def chay_agent(ten, nguon, opt):
 
     # CỔNG 1
     if 1 not in st["qua"]:
-        dong, goi_y = cau_hoi_loi(pj, tl, ws, tin)
+        dong, goi_y, dong_tho = cau_hoi_loi(pj, tl, ws, tin)
         xc = (tl.get("meta", {}).get("xep_canh") or {})
         hoi_xep = ([f"- Câu kịch bản chưa có clip nào nói: {', '.join(map(str, xc['thieu']))} (quay thêm / bỏ câu / trám hình)"] if xc.get("thieu") else []) + \
                   ([f"- Clip có lời nhưng không khớp câu nào (chưa đưa vào video): {', '.join(xc['khong_khop'])}"] if xc.get("khong_khop") else [])
@@ -243,6 +274,11 @@ def chay_agent(ten, nguon, opt):
                 md += ["## Đoạn nghi lặp / vấp / cắt (giữ nguyên cho tới khi Hào nói cắt)", "", "| Giây | Loại | Chi tiết | Đề xuất |", "|---|---|---|---|",
                        *[f"| {t:.1f} | {l} | {nd} | {dx} |" for t, l, nd, dx in goi_y], ""]
             open(os.path.join(pj, "CAN-HOI.md"), "w", encoding="utf8").write("\n".join(md))
+            ghi(os.path.join(pj, "build", "CAN-HOI.json"), {  # bản cho app: bảng bấm đúng / sửa thành / cắt
+                "tu": [{"giay": t, "tu": x, "vi_sao": ly, "cau": ngu} for t, x, ly, ngu in dong_tho],
+                "goi_y": [{"giay": t, "loai": l, "chi_tiet": nd, "de_xuat": dx,
+                           "cat": [float(m[1]), float(m[2])] if (m := re.search(r"(\d+(?:\.\d+)?)\s*[–-]\s*(\d+(?:\.\d+)?)\s*s", dx)) else None}
+                          for t, l, nd, dx in goi_y], "xep": hoi_xep})
             dung_lai(st, pj, CHO_HAO, f"CỔNG 1: {len(dong)} từ cần xác nhận, {len(goi_y)} đoạn nghi lặp/vấp/cắt, {len(hoi_xep)} mục xếp clip "
                      f"→ {os.path.relpath(pj, ROOT)}/CAN-HOI.md")
         st["qua"] = sorted(set(st["qua"]) | {1})
@@ -338,7 +374,8 @@ def _tu_kiem():
     goc = phan_tich_loi.phan_tich
     phan_tich_loi.phan_tich = lambda *a: []
     try:
-        dong, goi_y = cau_hoi_loi(None, tl, ws, [.9, .99, .5, .95, .95, .9, .9])
+        dong, goi_y, tho = cau_hoi_loi(None, tl, ws, [.9, .99, .5, .95, .95, .9, .9])
+        assert len(tho) == len(dong) and tho[0][1] == dong[0].split("**")[1]  # bản thô cho app khớp bảng
     finally:
         phan_tich_loi.phan_tich = goc
     txt = "\n".join(dong)
@@ -360,7 +397,7 @@ if __name__ == "__main__":
         sys.exit(__doc__)
     ten, opt, nguon, i = a[0], {}, [], 1
     while i < len(a):
-        if a[i] in ("--kich-ban", "--tai-nguyen", "--du-an") and i + 1 < len(a):
+        if a[i] in ("--kich-ban", "--tai-nguyen", "--du-an", "--tham-khao") and i + 1 < len(a):
             opt[a[i][2:]] = a[i + 1]; i += 2
         elif a[i] == "--ca-hai":
             opt["ca-hai"] = True; i += 1

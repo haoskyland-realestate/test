@@ -89,6 +89,15 @@ def kiem_thu_vien_python():
         ghi(ok, can, ten, note)
 
 
+def kiem_claude():
+    """Lệnh claude (Claude Code dòng lệnh): app tự gọi Claude ở bước cần AI (chia cảnh, mô tả ảnh kho, học mẫu, sửa theo góp ý)."""
+    sys.path.insert(0, os.path.join(ROOT, "scripts"))
+    from goi_claude import lenh
+    c = lenh()
+    ghi(bool(c), False, "Claude Code dòng lệnh (app tự gọi Claude)" + (f": {c}" if c else ""),
+        "" if c else "Chưa có lệnh claude: bảng Agent vẫn chạy, tới bước cần AI thì nhờ Claude trong Anti rồi bấm Chạy tiếp. Cài: npm install -g @anthropic-ai/claude-code rồi chạy claude một lần để đăng nhập")
+
+
 def kiem_gpu():
     if not shutil.which("nvidia-smi"):
         return ghi(False, False, "Card NVIDIA", "Không thấy nvidia-smi: phụ đề chạy bằng CPU (chậm hơn). PC có RTX thì cài driver NVIDIA mới")
@@ -142,7 +151,7 @@ def tu_kiem():
     import glob
     sc = os.path.join(ROOT, "scripts")
     viec = [[f] for f in sorted(glob.glob(os.path.join(sc, "test_*.py")))]
-    viec += [[f, "--tu-kiem"] for f in sorted(glob.glob(os.path.join(sc, "*.py")))
+    viec += [[f, "--tu-kiem"] for f in sorted(glob.glob(os.path.join(sc, "*.py")) + glob.glob(os.path.join(ROOT, "studio", "*.py")))
              if "--tu-kiem" in open(f, encoding="utf8").read() and not f.endswith("kiem_may.py")]
     env = dict(os.environ, PYTHONUTF8="1")
     for v in viec:
@@ -152,7 +161,7 @@ def tu_kiem():
 
 if __name__ == "__main__":
     print(f"Kiểm máy: {platform.system()} {platform.release()}, {platform.machine()}\n")
-    for f in (kiem_python, kiem_ffmpeg, kiem_node, kiem_thu_vien_python, kiem_gpu, kiem_o_dia, kiem_kho):
+    for f in (kiem_python, kiem_ffmpeg, kiem_node, kiem_thu_vien_python, kiem_gpu, kiem_claude, kiem_o_dia, kiem_kho):
         f()
     if "--dung-thu" in sys.argv and all(ok for ok, can, *_ in ket_qua if can):
         print("Đang dựng thử (1–3 phút)…", flush=True)
