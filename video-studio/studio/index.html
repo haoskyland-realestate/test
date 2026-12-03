@@ -62,6 +62,8 @@
   .note b { color:var(--lime); font-size:11px; letter-spacing:1px; }
   .row { display:flex; gap:6px; flex-wrap:wrap; margin-top:12px; }
   #tl { border-top:1px solid var(--line); background:var(--panel); }
+  #app.ag main, #app.ag main.yt, #app.ag main.noL, #app.ag main.noR { grid-template-columns:1fr; } #app.ag #left, #app.ag #right, #app.ag #tl { display:none; }  /* tab Agent: bảng duyệt chiếm cả màn hình */
+  #app.ag #mid { min-height:0; } #app.ag #list { overflow:auto; display:block; max-width:1100px; width:100%; margin:0 auto; }
   #tlbar { display:flex; align-items:center; gap:10px; padding:8px 16px; }
   #tlbar .tc { flex:1; text-align:center; font-variant-numeric:tabular-nums; }
   #tlwrap { display:grid; grid-template-columns:110px 1fr; max-height:38vh; overflow:auto; }
@@ -264,6 +266,7 @@ function draw() { lopChu(); const yt = tl.meta.platform === "youtube"; $("#stage
 function drawTabs() {
   $("#tabs").innerHTML = TABS.map(([k, n]) => `<button data-tab="${k}" class="${k === tab ? "on" : ""}">${n}${Array.isArray(tl[k]) ? `<span class="n">${tl[k].length}</span>` : ""}</button>`).join("");
   $("#desc").textContent = TABS.find(x => x[0] === tab)[2];
+  $("#app").classList.toggle("ag", tab === "agent");
   const listy = Array.isArray(tl[tab]);
   $("#add").hidden = !listy || tab === "clips"; $("#search").hidden = !listy;
 }
@@ -1014,7 +1017,7 @@ function agentHTML() {
   const gy = cong => `<details style="margin-top:10px"><summary>✏️ Muốn sửa gì? (Claude sửa, rồi bạn duyệt lại storyboard)</summary><textarea id="agGy" style="width:100%;min-height:70px" placeholder="vd: hook ngắn lại còn 1 dòng; bỏ cảnh trám ở giây 33; chữ 25% to hơn"></textarea><div class="row">${nut("gopy" + cong, "Gửi góp ý")}</div></details>`;
   let h = `<div style="grid-column:1/-1" id="ag">`;
   h += `<div class="note" style="margin-top:0"><b>${AG.chay ? (AG.buoc === "claude" ? "⏳ Claude đang làm phần cần hiểu nội dung…" : "⏳ Máy đang chạy…") : st.xong ? "✅ Xong" : cho ? "⏸ Đang chờ" : "Chưa chạy agent cho dự án này"}</b>`
-    + (AG.loi ? `<div class="err" style="margin-top:6px">${esc(AG.loi)}</div>` : cho ? `<div style="margin-top:6px;white-space:pre-wrap">${esc(cho)}</div>` : "") + `</div>`;
+    + (AG.loi ? `<div class="err" style="margin-top:6px">${esc(AG.loi)}</div>` : cho && !(/^CỔNG [1-4]/.test(cho) && !AG.chay) && !st.xong ? `<div style="margin-top:6px;white-space:pre-wrap">${esc(cho)}</div>` : "") + `</div>`;  // ở cổng: hướng dẫn nằm trong bảng của cổng, không hiện câu lệnh dòng lệnh
   if (!AG.chay) {
     if (!AG.st) h += `<h4>Bắt đầu</h4><p class="dim">Footage đã có trong dự án (nút ＋ / ＋ Footage). Ô nào không có thì để trống.</p>`
       + `<label>Kịch bản Google Doc (chia sẻ bằng link) hoặc đường dẫn file .txt</label><input id="agKb" placeholder="https://docs.google.com/document/d/…">`
